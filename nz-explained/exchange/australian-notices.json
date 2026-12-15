@@ -1,0 +1,17 @@
+{
+  "fixture": "Synthetic normalized notice observations for APET #4",
+  "currency": "AUD",
+  "observations": [
+    {"source":"xlsx", "notice":"CN001",    "parent":null,    "original_published":"2025-06-20", "amendment_published":null,         "captured":"2025-06-24", "whole_value":100000},
+    {"source":"api",  "notice":"CN001",    "parent":null,    "original_published":"2025-06-20", "amendment_published":null,         "captured":"2025-06-25", "whole_value":100000},
+    {"source":"api",  "notice":"CN001-A1", "parent":"CN001", "original_published":"2025-06-20", "amendment_published":"2025-07-02", "captured":"2025-07-03", "whole_value":120000},
+    {"source":"api",  "notice":"CN001-A2", "parent":"CN001", "original_published":"2025-06-20", "amendment_published":null,         "captured":"2025-07-03", "whole_value":130000}
+  ],
+  "checks": [
+    {"published_by":"2025-06-30", "captured_by":"2025-06-30", "control_fallback_value":100000, "expected":{"observations":2, "dated_versions_in_scope":1, "latest_dated":"CN001",    "value":100000, "sources":["api","xlsx"], "undated":[]}},
+    {"published_by":"2025-06-30", "captured_by":"2025-07-03", "control_fallback_value":130000, "expected":{"observations":4, "dated_versions_in_scope":1, "latest_dated":"CN001",    "value":100000, "sources":["api","xlsx"], "undated":["CN001-A2"]}},
+    {"published_by":"2025-07-02", "captured_by":"2025-07-02", "control_fallback_value":100000, "expected":{"observations":2, "dated_versions_in_scope":1, "latest_dated":"CN001",    "value":100000, "sources":["api","xlsx"], "undated":[]}},
+    {"published_by":"2025-07-02", "captured_by":"2025-07-03", "control_fallback_value":120000, "expected":{"observations":4, "dated_versions_in_scope":2, "latest_dated":"CN001-A1", "value":120000, "sources":["api"],        "undated":["CN001-A2"]}},
+    {"published_by":"2025-07-03", "captured_by":"2025-07-03", "control_fallback_value":120000, "expected":{"observations":4, "dated_versions_in_scope":2, "latest_dated":"CN001-A1", "value":120000, "sources":["api"],        "undated":["CN001-A2"]}}
+  ]
+}

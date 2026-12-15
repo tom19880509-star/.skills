@@ -16,6 +16,10 @@ Edition 2026-12-15.2 · Independent volunteer project · AI-assisted code and do
 | Which registered entity does this number identify? | [nzbn-register](skills/nzbn-register/SKILL.md) | Full NZ business number or a search term | Live |
 | Do council figures match across the CSV and workbook? | [nz-local-government-data](skills/nz-local-government-data/SKILL.md) | September 2026 release of the council CSV and workbook | Local or live |
 
+## International test cases
+
+[Compare two synthetic procurement examples](https://github.com/tom19880509-star/.skills/tree/nz-explained/nz-explained/exchange) for Australia and Lithuania. Test whether an undated contract amendment changes a historical total or a one-to-many join creates a false cluster below a threshold. The examples include JSON, expected results and a standalone Python check. This separate supplement is available online.
+
 ## Start in one minute
 
 Open a terminal in the extracted folder. Keep the folders together. With Python 3.10 or later, try either command on the invented records. The examples read local files and print JSON. There is no need to configure accounts.

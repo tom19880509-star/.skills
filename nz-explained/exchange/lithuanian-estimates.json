@@ -1,0 +1,28 @@
+{
+  "fixture": "Synthetic buyer-level input check for LT-PRO-07, one comparable cohort",
+  "buyer": "A",
+  "source": "cvpis",
+  "boundary_eur": "100.00",
+  "width_eur": "5.00",
+  "procurements": [
+    {"saltinis":"cvpis","pirkimoNumeris":"101","jarKodas":"A","numatomaVerteEUR":"94.99"},
+    {"saltinis":"cvpis","pirkimoNumeris":"102","jarKodas":"A","numatomaVerteEUR":"95.00"},
+    {"saltinis":"cvpis","pirkimoNumeris":"103","jarKodas":"A","numatomaVerteEUR":"99.99"},
+    {"saltinis":"cvpis","pirkimoNumeris":"104","jarKodas":"A","numatomaVerteEUR":"100.00"},
+    {"saltinis":"cvpis","pirkimoNumeris":"105","jarKodas":"A","numatomaVerteEUR":"104.99"},
+    {"saltinis":"cvpis","pirkimoNumeris":"106","jarKodas":"A","numatomaVerteEUR":"105.00"},
+    {"saltinis":"cvpis","pirkimoNumeris":"107","jarKodas":"A","numatomaVerteEUR":null},
+    {"saltinis":"cvpp", "pirkimoNumeris":"103","jarKodas":"A","numatomaVerteEUR":null},
+    {"saltinis":"cvpis","pirkimoNumeris":"108","jarKodas":"B","numatomaVerteEUR":"99.00"}
+  ],
+  "linked_contracts": [
+    {"id":"C1","saltinis":"cvpis","pirkimoNumeris":"103","signed_eur":"40.00"},
+    {"id":"C2","saltinis":"cvpis","pirkimoNumeris":"103","signed_eur":"59.99"},
+    {"id":"C3","saltinis":"cvpis","pirkimoNumeris":"107","signed_eur":"99.00"}
+  ],
+  "expected": {
+    "buyer_rows":8, "source_excluded":1, "in_scope":7, "usable":6, "missing":1,
+    "below":["102","103"], "at_or_above":["104","105"], "outside":["101","106"],
+    "bad_join_below_count":3, "bad_fill_below_count":3, "both_errors_below_count":4
+  }
+}
