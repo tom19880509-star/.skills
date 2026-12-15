@@ -1,0 +1,3 @@
+capture_utc,file,sha256
+20250102000000,../skills/gets-supplier-history-nz/tests/fixtures/before.csv,0161164a81ffdf92ef3d87f109a509c3fc4ccb07c1ddbcd1cb5ba746e0f123f4
+20250402000000,../skills/gets-supplier-history-nz/tests/fixtures/after.csv,a5ccbf8730e23e4daf4766c9dcb404573685b571d5dcab7b92b20cb4b226ddf1

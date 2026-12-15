@@ -1,0 +1,150 @@
+{
+  "project": "NZ Explained",
+  "edition": "2026-12-15.2",
+  "country": "NZ",
+  "language": "en-NZ",
+  "access": "Keep original URLs, retrieval timestamps and file hashes. Live sources may change. Check the terms of each publisher.",
+  "corrections": "Share the tool name, edition, a minimal synthetic input, expected result and observed result. Use the upstream issue tracker for upstream code only.",
+  "tools": [
+    {
+      "name": "gets-supplier-history-nz",
+      "question": "Did the NZBN or name on an old tender change?",
+      "keywords": [
+        "GETS supplier history",
+        "vendor name drift",
+        "RFx ID",
+        "MBIE procurement snapshots"
+      ],
+      "inputs": "Two original seven-column GETS supplier downloads",
+      "mode": "Offline",
+      "limitations": "Use one row per RFx and file. Compare the report dates and the two-number denominator. Rounded NZBNs cannot be recovered.",
+      "source_urls": [
+        "https://www.mbie.govt.nz/cross-government-functions/new-zealand-government-procurement-and-property/open-data"
+      ],
+      "guide": "skills/gets-supplier-history-nz/SKILL.md",
+      "entrypoint": "skills/gets-supplier-history-nz/scripts/cli.py"
+    },
+    {
+      "name": "auckland-transport-award-references",
+      "question": "Why does GETS say No Winner for an AT award?",
+      "keywords": [
+        "Auckland Transport",
+        "tender outcome",
+        "awarded contract register",
+        "TPS vs PWP",
+        "lot matching"
+      ],
+      "inputs": "AT register transcription, MBIE award CSV, optional verified notice outcomes",
+      "mode": "Offline",
+      "limitations": "Keep the full suffix and verify the site, stage and any reissue. Creation date differs from payment date.",
+      "source_urls": [
+        "https://at.govt.nz/media/fcadb4ip/awarded-contracts-2026-financial-year-auckland-transport.pdf",
+        "https://www.mbie.govt.nz/cross-government-functions/new-zealand-government-procurement-and-property/open-data",
+        "https://www.gets.govt.nz/"
+      ],
+      "guide": "skills/auckland-transport-award-references/SKILL.md",
+      "entrypoint": "skills/auckland-transport-award-references/scripts/cli.py"
+    },
+    {
+      "name": "nz-public-spend-audit",
+      "question": "Are awards clustered below a threshold?",
+      "keywords": [
+        "NZ procurement red flags",
+        "HHI",
+        "supplier concentration",
+        "threshold bunching",
+        "repeated amounts",
+        "GETS archive",
+        "duplicate invoice checks",
+        "OCDS"
+      ],
+      "inputs": "Local award rows, supplier captures, notices, bid lists or reconciled allocations, depending on mode",
+      "mode": "Offline",
+      "limitations": "Verify the decision rule, scope and published denominator. Equal amounts are review candidates. Separate full tender rosters from winners.",
+      "source_urls": [
+        "https://www.mbie.govt.nz/cross-government-functions/new-zealand-government-procurement-and-property/open-data",
+        "https://www.open-contracting.org/wp-content/uploads/2024/12/OCP2024-RedFlagProcurement-1.pdf"
+      ],
+      "guide": "skills/nz-public-spend-audit/SKILL.md",
+      "entrypoint": "skills/nz-public-spend-audit/scripts/audit_compare.py",
+      "other_entrypoint": "skills/nz-public-spend-audit/scripts/screen.py"
+    },
+    {
+      "name": "gets-procurement-nz",
+      "question": "What does the original tender outcome say?",
+      "keywords": [
+        "GETS New Zealand",
+        "contract award",
+        "RFx outcome",
+        "tenders",
+        "closing date"
+      ],
+      "inputs": "One tender ID or a targeted public search",
+      "mode": "Live",
+      "limitations": "Check notice and outcome separately. Outcome text can contradict the status label.",
+      "source_urls": [
+        "https://www.gets.govt.nz/",
+        "https://www.mbie.govt.nz/cross-government-functions/new-zealand-government-procurement-and-property/open-data"
+      ],
+      "guide": "skills/gets-procurement-nz/SKILL.md",
+      "entrypoint": "skills/gets-procurement-nz/scripts/cli.py"
+    },
+    {
+      "name": "companies-office-nz",
+      "question": "Did the company exist on the award date?",
+      "keywords": [
+        "NZ Companies Office",
+        "registration date",
+        "directors",
+        "historic names",
+        "filings",
+        "ownership"
+      ],
+      "inputs": "Company number or NZBN plus a dated public decision",
+      "mode": "Live",
+      "limitations": "Confirm historic dates against filings. Shareholders alone do not establish beneficial control or participation.",
+      "source_urls": [
+        "https://companies-register.companiesoffice.govt.nz/",
+        "https://www.nzbn.govt.nz/"
+      ],
+      "guide": "skills/companies-office-nz/SKILL.md",
+      "entrypoint": "skills/companies-office-nz/scripts/cli.py"
+    },
+    {
+      "name": "nzbn-register",
+      "question": "Which registered entity does this number identify?",
+      "keywords": [
+        "NZBN search",
+        "legal entity",
+        "trading name",
+        "registration status"
+      ],
+      "inputs": "Full NZ business number or a search term",
+      "mode": "Live",
+      "limitations": "Current registration is not evidence of an earlier contract or a payment. Do not publish personal contact fields.",
+      "source_urls": [
+        "https://www.nzbn.govt.nz/"
+      ],
+      "guide": "skills/nzbn-register/SKILL.md",
+      "entrypoint": "skills/nzbn-register/scripts/cli.py"
+    },
+    {
+      "name": "nz-local-government-data",
+      "question": "Do council figures match across the CSV and workbook?",
+      "keywords": [
+        "NZ local government",
+        "MCERT council performance",
+        "population denominator",
+        "cost per resident"
+      ],
+      "inputs": "September 2026 release of the council CSV and workbook",
+      "mode": "Local or live",
+      "limitations": "Use the same release, council, unit and period. The included comparison covers 78 councils and 12 fields.",
+      "source_urls": [
+        "https://www.mcert.govt.nz/our-work/local-government/council-performance/"
+      ],
+      "guide": "skills/nz-local-government-data/SKILL.md",
+      "entrypoint": "skills/nz-local-government-data/scripts/cli.py"
+    }
+  ]
+}

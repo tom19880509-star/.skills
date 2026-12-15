@@ -1,0 +1,719 @@
+"""nzfetch — shared HTTP helper for For Good skills (Python stdlib only).
+
+Fetches public, unauthenticated NZ sources through one consistent HTTP policy.
+It sends a browser-shaped User-Agent and, on a block, retries through a proxy
+when one is configured. A rotating pool may provide a different route for each
+bounded attempt; a single-IP proxy re-attempts through the same route.
+
+Import it from a skill's `scripts/cli.py` (it lives at the repo's `lib/`, three
+parents up from the skill's scripts dir):
+
+    import pathlib, sys
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "lib"))
+    import nzfetch
+
+    data = nzfetch.fetch_json("https://catalogue.data.govt.nz/api/3/action/...")
+
+Handle the typed errors so an exhausted block SKIPS rather than hard-fails:
+
+    try:
+        data = nzfetch.fetch_json(url)
+    except nzfetch.RateLimited as e:
+        die(f"network error: rate_limited: retry_after={e.retry_after}: {e}")
+    except nzfetch.Blocked as e:
+        die(f"network error: {e}")        # smoke tests treat 'network error' as SKIP
+    except nzfetch.FetchError as e:
+        die(str(e))
+
+nzfetch owns the browser fingerprint. Every request carries a consistent current
+Chrome header set by default (User-Agent + matching sec-ch-ua / Sec-Fetch-* /
+Accept-Language / Priority). A skill should NOT pass its own fingerprint headers:
+a skill User-Agent or sec-ch-ua that disagrees with the rest of the set is itself
+a bot signal. Pass ``headers={...}`` only for SEMANTIC headers a source needs (an
+API key, Authorization, Referer, Content-Type, X-Requested-With) — those merge
+over the defaults and win. nzfetch stays fully capable of overrides: set
+``NZFETCH_UA`` for the User-Agent, pass any header in ``headers=`` (it wins), or
+use ``browser_headers=False`` for a lean set — but default to nzfetch's headers
+wherever they already work.
+
+Environment (all optional):
+    FETCH_PROXY / HTTPS_PROXY   rotating proxy URL, e.g. http://user:pass@host:port
+                               — a SECRET. Never hard-code it, never print it, never
+                               commit it. nzfetch reads it from the env only.
+    PROXY_RETRIES              bounded retries through the proxy on a block or a
+                               truncated read (default 3, minimum 1). Must be an
+                               integer. A rotating pool may provide a different route
+                               per retry; a single-IP proxy uses the same route.
+    NZFETCH_UA                 override the User-Agent if a source needs a specific one.
+
+Resource limits:
+    Responses are read in bounded chunks and capped at 32 MiB of wire/compressed
+    bytes. gzip/deflate output is capped independently at 64 MiB, and concatenated
+    gzip streams are capped at 100 members. Exceeding a ceiling raises
+    ``ResponseTooLarge``, a typed ``FetchError``.
+
+No proxy set → nzfetch just does the single direct request (same as before), so a
+skill that imports it keeps working unchanged when no proxy is configured.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+from collections.abc import Iterable
+
+# Keep the UA version and the sec-ch-ua brand list in sync — a real Chrome sends a
+# UA and Client-Hints that agree, and a mismatch is itself a bot signal. Bump this
+# one constant to track current stable Chrome. Values below mirror a real Chrome
+# request captured from DevTools (macOS, Chrome 149).
+CHROME_VERSION = "149"
+DEFAULT_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    f"(KHTML, like Gecko) Chrome/{CHROME_VERSION}.0.0.0 Safari/537.36"
+)
+# The GREASE-style brand list Chrome 149 emits (order + the "Not)A;Brand" token
+# match the real header exactly).
+SEC_CH_UA = f'"Google Chrome";v="{CHROME_VERSION}", "Chromium";v="{CHROME_VERSION}", "Not)A;Brand";v="24"'
+MAX_COMPRESSED_RESPONSE_BYTES = 32 * 1024 * 1024
+MAX_DECOMPRESSED_RESPONSE_BYTES = 64 * 1024 * 1024
+MAX_GZIP_MEMBERS = 100
+READ_CHUNK_BYTES = 64 * 1024
+SENSITIVE_REDIRECT_HEADERS = frozenset(
+    {
+        "access-token",
+        "api-key",
+        "apikey",
+        "authorization",
+        "cookie",
+        "cookie2",
+        "ocp-apim-subscription-key",
+        "proxy-authorization",
+        "subscription-key",
+        "x-access-token",
+        "x-api-key",
+        "x-auth-token",
+    }
+)
+SAFE_CALLER_REDIRECT_HEADERS = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "cache-control",
+        "content-type",
+        "origin",
+        "pragma",
+        "priority",
+        "referer",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "sec-fetch-dest",
+        "sec-fetch-mode",
+        "sec-fetch-site",
+        "upgrade-insecure-requests",
+        "user-agent",
+        "x-request-id",
+        "x-requested-with",
+    }
+)
+
+
+class FetchError(Exception):
+    """A non-recoverable fetch failure (a real HTTP error, bad URL, bad body)."""
+
+
+class ResponseTooLarge(FetchError):
+    """The upstream response exceeded a documented in-memory safety ceiling."""
+
+
+class InvalidCompressedBody(FetchError):
+    """The advertised compressed response body was corrupt or incomplete."""
+
+
+class Blocked(FetchError):
+    """Bounded attempts ended at a block or challenge, not a dead source.
+
+    Callers should return an explicit blocked state or soft-fail rather than
+    treating it as a citation defect. ``RateLimited`` is the compatible subtype
+    for a terminal HTTP 429.
+    """
+
+
+class RateLimited(Blocked):
+    """Bounded attempts ended with HTTP 429.
+
+    ``retry_after`` preserves the raw upstream header because it may be either
+    delta-seconds or an HTTP date.
+    """
+
+    def __init__(self, message: str, *, retry_after: str | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _browser_headers(url: str, accept: str) -> dict:
+    """A realistic current-Chrome request header set. Beyond the User-Agent it
+    sends the language, encoding, cache, and Client-Hint / Sec-Fetch-* headers a
+    real browser does, and a same-origin Referer — which clears a lot of
+    fingerprint-based bot walls at the HTTP layer. Sec-Fetch-* + Accept adapt to
+    a document navigation vs an API/asset request.
+
+    NOTE: this cannot change urllib's TLS ClientHello fingerprint (a Python
+    signature some advanced WAFs still detect) — for those, the stealth browser
+    (fetch.mjs's cloak rung) remains the strongest public-page fallback. Browser-shaped headers
+    plus a rotating IP clear the common cases."""
+    ua = os.environ.get("NZFETCH_UA") or DEFAULT_UA
+    try:
+        p = urllib.parse.urlparse(url)
+        origin = f"{p.scheme}://{p.netloc}" if p.scheme and p.netloc else ""
+    except (ValueError, UnicodeError):
+        origin = ""
+    is_doc = "text/html" in accept or accept in ("*/*", "")
+    h = {
+        "User-Agent": ua,
+        "Accept": accept
+        if accept
+        else "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-GB,en-US;q=0.9,en;q=0.8",
+        "Accept-Encoding": "gzip, deflate",  # only what we can decode in stdlib
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache",
+        "sec-ch-ua": SEC_CH_UA,
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"macOS"',
+        # Chrome's Fetch Priority hint: u=0 (highest) for a document navigation,
+        # u=1 for an API/subresource fetch. Matches a real request exactly.
+        "Priority": "u=0, i" if is_doc else "u=1, i",
+        "Sec-Fetch-Dest": "document" if is_doc else "empty",
+        "Sec-Fetch-Mode": "navigate" if is_doc else "cors",
+        "Sec-Fetch-Site": "same-origin",
+    }
+    if is_doc:
+        h["Upgrade-Insecure-Requests"] = "1"
+    if origin:
+        h["Referer"] = origin + "/"
+    return h
+
+
+def _minimal_headers(accept: str) -> dict:
+    """A LEAN header set — just a browser-ish User-Agent, Accept, language and
+    encoding, like a plain urllib request. Some hosts return a clean 200 to a bare
+    request but trip a fingerprint bot-wall on the full Client-Hint / Sec-Fetch-*
+    set in `_browser_headers` (observed on Interislander / Bluebridge / Eventfinda
+    / Auckland Leisure). For those, pass ``browser_headers=False`` so the fetch
+    still gets nzfetch's rotating-proxy fallback WITHOUT the headers that make it
+    strictly worse than plain urllib."""
+    ua = os.environ.get("NZFETCH_UA") or DEFAULT_UA
+    return {
+        "User-Agent": ua,
+        "Accept": accept if accept else "*/*",
+        "Accept-Language": "en-NZ,en;q=0.8",
+        "Accept-Encoding": "gzip, deflate",
+    }
+
+
+def _read_response_limited(response, max_bytes: int | None = None) -> bytes:
+    """Read at most the documented wire/compressed ceiling, never unbounded."""
+    limit = MAX_COMPRESSED_RESPONSE_BYTES if max_bytes is None else max_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = response.read(min(READ_CHUNK_BYTES, limit + 1 - total))
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > limit:
+            raise ResponseTooLarge(
+                f"response exceeded the {limit}-byte wire/compressed limit"
+            )
+
+
+def _zlib_decompress_limited(
+    body: bytes,
+    wbits: int,
+    *,
+    concatenated: bool = False,
+    max_bytes: int | None = None,
+) -> bytes:
+    """Decompress with a hard output ceiling, including concatenated gzip members."""
+    if not body:
+        raise zlib.error("empty compressed response")
+    limit = MAX_DECOMPRESSED_RESPONSE_BYTES if max_bytes is None else max_bytes
+    output = bytearray()
+    pending = body
+    member_count = 0
+    while pending:
+        member_count += 1
+        if concatenated and member_count > MAX_GZIP_MEMBERS:
+            raise ResponseTooLarge(
+                f"compressed response exceeded the {MAX_GZIP_MEMBERS}-member gzip member limit"
+            )
+        decompressor = zlib.decompressobj(wbits)
+        remaining = limit - len(output)
+        output.extend(decompressor.decompress(pending, remaining + 1))
+        if len(output) > limit or decompressor.unconsumed_tail:
+            raise ResponseTooLarge(
+                f"decompressed response exceeded the {limit}-byte limit"
+            )
+        remaining = limit - len(output)
+        output.extend(decompressor.flush(remaining + 1))
+        if len(output) > limit:
+            raise ResponseTooLarge(
+                f"decompressed response exceeded the {limit}-byte limit"
+            )
+        if not decompressor.eof:
+            raise zlib.error("incomplete compressed response")
+        if not concatenated and decompressor.unused_data:
+            raise zlib.error("trailing data after compressed response")
+        pending = decompressor.unused_data if concatenated else b""
+    return bytes(output)
+
+
+def _content_encoding_tokens(content_encoding: str | None) -> list[str]:
+    """Parse the ordered HTTP Content-Encoding list and reject ambiguity."""
+    if content_encoding is None or not content_encoding.strip():
+        return []
+    tokens = [token.strip().lower() for token in content_encoding.split(",")]
+    if any(not token for token in tokens):
+        raise FetchError("malformed Content-Encoding header")
+    if tokens == ["identity"]:
+        return []
+    if "identity" in tokens:
+        raise FetchError("identity cannot be combined with another Content-Encoding")
+    unsupported = [token for token in tokens if token not in {"gzip", "deflate"}]
+    if unsupported:
+        raise FetchError(f"unsupported Content-Encoding: {unsupported[0]}")
+    return tokens
+
+
+def _decompress(
+    body: bytes, content_encoding: str | None, max_bytes: int | None = None
+) -> bytes:
+    """Decode supported codings in reverse application order within hard limits.
+
+    Invalid advertised compression fails closed. The only compatibility fallback
+    retained is decoding a valid raw DEFLATE stream after zlib-wrapped decoding
+    fails; malformed input never falls back to unverified response bytes.
+    """
+    decoded = body
+    for encoding in reversed(_content_encoding_tokens(content_encoding)):
+        if encoding == "gzip":
+            try:
+                decoded = _zlib_decompress_limited(
+                    decoded,
+                    16 + zlib.MAX_WBITS,
+                    concatenated=True,
+                    max_bytes=max_bytes,
+                )
+            except zlib.error as exc:
+                raise InvalidCompressedBody("invalid gzip response body") from exc
+            continue
+        try:
+            decoded = _zlib_decompress_limited(
+                decoded, zlib.MAX_WBITS, max_bytes=max_bytes
+            )
+        except zlib.error:
+            try:
+                decoded = _zlib_decompress_limited(
+                    decoded, -zlib.MAX_WBITS, max_bytes=max_bytes
+                )
+            except zlib.error as exc:
+                raise InvalidCompressedBody("invalid deflate response body") from exc
+    return decoded
+
+
+def _normalise_allowed_hosts(
+    allowed_hosts: Iterable[str] | None,
+) -> frozenset[str] | None:
+    if allowed_hosts is None:
+        return None
+    return frozenset(
+        str(host).strip().lower().rstrip(".")
+        for host in allowed_hosts
+        if str(host).strip()
+    )
+
+
+def _validate_outbound_url(url: str, allowed_hosts: frozenset[str]) -> None:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise FetchError(f"invalid outbound URL: {url!r}") from exc
+    hostname = (parsed.hostname or "").lower().rstrip(".")
+    default_port = (
+        443 if parsed.scheme == "https" else 80 if parsed.scheme == "http" else None
+    )
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not hostname
+        or hostname not in allowed_hosts
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in {None, default_port}
+    ):
+        raise FetchError(
+            f"outbound URL host is not in the declared allowlist: {hostname or url!r}"
+        )
+
+
+def _url_origin(parsed: urllib.parse.ParseResult) -> tuple[str, str, int | None]:
+    """Return an RFC-style origin with default ports normalised."""
+    scheme = parsed.scheme.lower()
+    port = parsed.port
+    if port is None:
+        port = 443 if scheme == "https" else 80 if scheme == "http" else None
+    return scheme, (parsed.hostname or "").lower().rstrip("."), port
+
+
+class _AllowlistRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(
+        self,
+        allowed_hosts: frozenset[str] | None,
+        *,
+        sensitive_headers: Iterable[str] | None = None,
+    ):
+        super().__init__()
+        self.allowed_hosts = allowed_hosts
+        self.sensitive_headers = SENSITIVE_REDIRECT_HEADERS | frozenset(
+            str(name).strip().lower()
+            for name in sensitive_headers or ()
+            if str(name).strip()
+        )
+
+    def _has_sensitive_headers(self, request) -> bool:
+        return any(
+            name.lower() in self.sensitive_headers
+            for header_map in (request.headers, request.unredirected_hdrs)
+            for name in header_map
+        )
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if self.allowed_hosts is not None:
+            _validate_outbound_url(newurl, self.allowed_hosts)
+        old = urllib.parse.urlparse(req.full_url)
+        new = urllib.parse.urlparse(newurl)
+        old_scheme = old.scheme.lower()
+        new_scheme = new.scheme.lower()
+        if old_scheme == "https" and new_scheme == "http":
+            raise FetchError("HTTPS redirect downgrade is not allowed")
+
+        old_origin = _url_origin(old)
+        new_origin = _url_origin(new)
+        if old_origin != new_origin and self._has_sensitive_headers(req):
+            raise FetchError(
+                "cross-origin redirect with credential headers is not allowed"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def proxy_url() -> str:
+    """The configured rotating-proxy URL, or "" for direct. A SECRET — read from
+    the env only, never returned to logs by callers."""
+    return (
+        os.environ.get("FETCH_PROXY")
+        or os.environ.get("HTTPS_PROXY")
+        or os.environ.get("https_proxy")
+        or ""
+    )
+
+
+def _proxy_retries() -> int:
+    """Return the configured retry count with the existing minimum of one."""
+    raw = os.environ.get("PROXY_RETRIES", "3")
+    try:
+        return max(1, int(raw))
+    except ValueError as exc:
+        raise FetchError("PROXY_RETRIES must be an integer") from exc
+
+
+# Reliable bot-wall fingerprints — a real page NEVER contains these, so they flag
+# a challenge regardless of content type (safe for HTML/XML sources).
+_CHALLENGE_MARKERS = (
+    "incapsula",
+    "_incapsula_resource",
+    "request unsuccessful",
+    "checking your browser",
+    "cf-browser-verification",
+    "cf-chl-",
+    "cf_chl_",
+    "attention required",
+    "just a moment",
+    "verifying you are human",
+    "verify you are human",
+    "enable javascript and cookies to continue",
+    "performing security verification",
+    "ddos protection by",
+    "unusual traffic from your",
+    "<title>radware page</title>",
+    # AWS WAF challenge / CAPTCHA shell (served at HTTP 200, so status alone
+    # misses it; without these an AWS-WAF-walled API reads as an empty success —
+    # the ADR-0006 mirror risk. Seen on eventfinda.co.nz and some *.govt.nz).
+    "token.awswaf.com",
+    "awswaf",
+    "gokuprops",
+)
+
+
+def _looks_like_challenge(
+    body: str, content_type: str, *, expected_json: bool = False
+) -> bool:
+    """True if the response is a bot-wall interstitial rather than the real page.
+
+    Two signals: (1) a reliable challenge fingerprint anywhere in the body — a
+    real page never contains these; (2) ONLY when the caller expected JSON, an
+    HTML body / markup (an API answering with an interstitial instead of data).
+    Plain HTML or XML on its own is NOT flagged — legitimate HTML-scraper and
+    OData/RSS/XML skills fetch exactly that."""
+    low = body[:6000].lower()
+    if any(m in low for m in _CHALLENGE_MARKERS):
+        return True
+    if expected_json:
+        head = body.lstrip()[:1]
+        # Actual JSON despite a mislabelled text/html Content-Type (several NZ
+        # govt APIs do this) is NOT a challenge.
+        if head in ("{", "["):
+            return False
+        # An API that answers with markup instead of data is a challenge.
+        if head == "<" or "text/html" in content_type:
+            return True
+    return False
+
+
+def fetch_bytes(
+    url: str,
+    *,
+    timeout: int = 30,
+    accept: str = "*/*",
+    headers: dict | None = None,
+    data: bytes | None = None,
+    method: str | None = None,
+    context=None,
+    expect_json: bool | None = None,
+    browser_headers: bool = True,
+    allowed_hosts: Iterable[str] | None = None,
+    sensitive_headers: Iterable[str] | None = None,
+    max_bytes: int | None = None,
+) -> tuple[bytes, str, str]:
+    """Fetch *url* → (body, content_type, final_url). GET by default; pass
+    ``data`` (bytes) for a POST. A full drop-in for a skill's own
+    ``urllib.request`` call:
+
+    - ``headers`` — extra request headers (e.g. an API key / Authorization),
+      merged OVER the default browser User-Agent + Accept (so callers can
+      override either). Auth headers are preserved through the proxy.
+    - ``data`` / ``method`` — request body / HTTP method for non-GET calls.
+    - ``context`` — a custom ``ssl.SSLContext`` if a source needs one.
+    - ``expect_json`` — whether an HTML/markup body should count as a bot-wall
+      interstitial (an API answering a challenge instead of data). ``None``
+      (default) infers it from the ``accept`` string (``"json"`` present). The
+      typed entrypoints set it EXPLICITLY: ``fetch_text`` passes ``False`` so a
+      real HTML/XML page is never mis-flagged no matter what ``accept`` it sends,
+      and ``fetch_json`` passes ``True``. This removes the footgun where an HTML
+      fetch that left ``application/json`` in ``accept`` got its real page flagged.
+    - ``browser_headers`` — ``True`` (default) sends the full Chrome header set;
+      ``False`` sends only a lean UA + Accept + language + encoding. Use ``False``
+      for the few hosts that 200 on a bare request but bot-wall the full
+      Client-Hint / Sec-Fetch-* set — the fetch still gets the rotating-proxy
+      fallback without the headers that make it worse than plain urllib.
+    - ``allowed_hosts`` — optional exact host allowlist. The initial URL and
+      every redirect are rejected before a request can leave the declared host
+      set. Credential-bearing callers should provide this defence in depth;
+      redirect credential protection is also enforced when it is omitted.
+    - ``sensitive_headers`` — optional additional caller credential-header names.
+      Known auth, cookie, API-key, subscription-key, and access-token names are
+      protected by default. Unknown caller-provided header names are treated as
+      sensitive too; the small explicit safe set contains only standard request
+      controls such as Accept, User-Agent, and X-Request-ID. Any cross-origin
+      redirect carrying a protected header is rejected, while same-origin
+      redirects preserve it. Use this option to mark an otherwise-safe name as
+      source-specific credential material.
+    - ``max_bytes`` — optional positive per-call cap for both wire/compressed and
+      decoded bytes. It can only tighten, never relax, the global safety ceilings.
+
+    Tries a DIRECT request first; on HTTP 403/406/429/451 or a recognised HTML
+    challenge, runs the configured bounded proxy attempts. Raises ``RateLimited``
+    if the final attempt is HTTP 429, ``Blocked`` for other exhausted block or
+    challenge outcomes, and ``FetchError`` for other HTTP/URL failures."""
+    if max_bytes is not None and (
+        isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0
+    ):
+        raise ValueError("max_bytes must be a positive integer")
+    wire_limit = (
+        min(max_bytes, MAX_COMPRESSED_RESPONSE_BYTES)
+        if max_bytes
+        else MAX_COMPRESSED_RESPONSE_BYTES
+    )
+    decoded_limit = (
+        min(max_bytes, MAX_DECOMPRESSED_RESPONSE_BYTES)
+        if max_bytes
+        else MAX_DECOMPRESSED_RESPONSE_BYTES
+    )
+
+    allowed = _normalise_allowed_hosts(allowed_hosts)
+    if allowed is not None:
+        _validate_outbound_url(url, allowed)
+    caller_header_names = frozenset(str(name).lower() for name in headers or {})
+    protected_headers = (
+        SENSITIVE_REDIRECT_HEADERS
+        | (caller_header_names - SAFE_CALLER_REDIRECT_HEADERS)
+        | frozenset(
+            str(name).strip().lower()
+            for name in sensitive_headers or ()
+            if str(name).strip()
+        )
+    )
+    caller_has_sensitive_headers = bool(caller_header_names & protected_headers)
+    hdrs = (
+        _browser_headers(url, accept) if browser_headers else _minimal_headers(accept)
+    )
+    if headers:
+        hdrs.update(headers)  # caller headers (API key, auth, custom UA/Accept) win
+    # Whether an HTML body counts as a challenge. Explicit from the entrypoint
+    # (fetch_text=False, fetch_json=True) when given; else inferred from accept.
+    expects_json = (
+        expect_json if expect_json is not None else ("json" in (accept or "").lower())
+    )
+    proxy = proxy_url()
+    if allowed is None and not caller_has_sensitive_headers:
+        openers: list = [None]  # attempt 1 = direct urlopen for backwards compatibility
+    else:
+        direct_handlers: list = [
+            _AllowlistRedirectHandler(allowed, sensitive_headers=protected_headers)
+        ]
+        if context is not None:
+            direct_handlers.append(urllib.request.HTTPSHandler(context=context))
+        openers = [urllib.request.build_opener(*direct_handlers)]
+    if proxy:
+        handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+        # A custom SSL context must be baked into an HTTPSHandler on the opener —
+        # OpenerDirector.open() does NOT accept a context= kwarg (passing it raises
+        # TypeError), so it can't be forwarded per-call like urlopen's.
+        extra = (
+            [_AllowlistRedirectHandler(allowed, sensitive_headers=protected_headers)]
+            if allowed is not None or caller_has_sensitive_headers
+            else []
+        )
+        if context is not None:
+            extra.append(urllib.request.HTTPSHandler(context=context))
+        retries = _proxy_retries()
+        openers += [urllib.request.build_opener(handler, *extra)] * retries
+    # context= only goes to the direct urlopen; the proxy openers carry it in their handler.
+    direct_kw = {"timeout": timeout}
+    if context is not None:
+        direct_kw["context"] = context
+    last = "no attempt made"
+    last_status = None
+    last_retry_after = None
+    last_was_block = False
+    for opener in openers:
+        req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+        try:
+            resp = (
+                opener.open(req, timeout=timeout)
+                if opener
+                else urllib.request.urlopen(req, **direct_kw)
+            )
+            final_url = resp.geturl()
+            if allowed is not None:
+                _validate_outbound_url(final_url, allowed)
+            body = _decompress(
+                _read_response_limited(resp, wire_limit),
+                resp.headers.get("Content-Encoding"),
+                decoded_limit,
+            )
+            content_type = (resp.headers.get("Content-Type") or "").lower()
+        except urllib.error.HTTPError as e:
+            # WAF bot-walls: 403/429 classic, 406 is Akamai's "Not Acceptable"
+            # bot block (seen on aucklandcouncil.govt.nz — a bare curl gets it
+            # too), 451 some edge WAFs. Rotate to a fresh IP and retry; if every
+            # attempt hits it, it surfaces as a typed blocked/rate-limited state.
+            if e.code in (403, 406, 429, 451):
+                last = f"HTTP {e.code}"
+                last_status = e.code
+                last_was_block = True
+                retry_after = (
+                    e.headers.get("Retry-After")
+                    if e.code == 429 and e.headers is not None
+                    else None
+                )
+                if e.code != 429:
+                    last_retry_after = None
+                elif retry_after is not None:
+                    last_retry_after = retry_after
+                continue
+            raise FetchError(f"HTTP {e.code} from {url}") from e
+        except urllib.error.URLError as e:
+            last = f"network error: {e.reason}"
+            last_status = None
+            last_retry_after = None
+            last_was_block = False
+            continue
+        except (TimeoutError, OSError) as e:  # bare socket timeout / connection reset
+            last = f"network error: {e}"
+            last_status = None
+            last_retry_after = None
+            last_was_block = False
+            continue
+        except http.client.HTTPException as e:
+            # A truncated / malformed response body — most often
+            # http.client.IncompleteRead when a chunked response is cut off
+            # mid-stream (common through a proxy on a large body). Transient:
+            # retry (a fresh connection / IP usually completes it).
+            last = f"network error: incomplete read ({type(e).__name__})"
+            last_status = None
+            last_retry_after = None
+            last_was_block = False
+            continue
+        if _looks_like_challenge(
+            body.decode("utf-8", "replace"), content_type, expected_json=expects_json
+        ):
+            last = "bot-challenge interstitial"
+            last_status = None
+            last_retry_after = None
+            last_was_block = True
+            continue  # rotate and retry
+        return body, content_type, final_url
+    if last_status == 429:
+        raise RateLimited(
+            f"{url} rate-limited after {len(openers)} attempt(s); retry later.",
+            retry_after=last_retry_after,
+        )
+    if last_was_block:
+        raise Blocked(
+            f"{url} blocked after {len(openers)} attempt(s) ({last}). The public source is "
+            f"blocking this network; use an official fallback or configure FETCH_PROXY "
+            f"for bounded proxy retries."
+        )
+    raise FetchError(f"{url} unavailable after {len(openers)} attempt(s) ({last})")
+
+
+def fetch_text(url: str, *, encoding: str = "utf-8", **kw) -> str:
+    # Text/HTML/XML callers never want their real page read as a JSON challenge.
+    kw.setdefault("expect_json", False)
+    body, _ct, _final = fetch_bytes(url, **kw)
+    return body.decode(encoding, "replace")
+
+
+def fetch_json(url: str, **kw):
+    kw.setdefault("accept", "application/json,*/*")
+    kw.setdefault("expect_json", True)  # an HTML answer here IS a challenge
+    body, content_type, _final = fetch_bytes(url, **kw)
+    raw = body.decode("utf-8", "replace")
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as e:
+        # A challenge that returned HTTP 200 + real-looking length can slip past
+        # fetch_bytes; catch it here so it reads as a block, not malformed JSON.
+        if _looks_like_challenge(raw, content_type, expected_json=True):
+            raise Blocked(
+                f"{url} returned a non-JSON bot-challenge (blocked, not a dead source)."
+            ) from e
+        raise FetchError(f"invalid JSON from {url}: {e}") from e
