@@ -4,7 +4,7 @@
 
 [Download all seven skills](https://github.com/tom19880509-star/.skills/raw/refs/heads/nz-explained/nz-explained/NZ-Explained-Skills.zip) · [Field guide](FIELD-GUIDE.md) · [Methods and international sources](METHODS.md) · [Machine-readable index](DATA-SOURCES.json)
 
-Edition 2026-12-15.2 · Independent volunteer project · AI-assisted code and documentation
+Edition 2026-12-17.1 · Independent volunteer project · AI-assisted code and documentation
 
 | Start with a question | Tool | Input | Access |
 |---|---|---|---|
@@ -16,9 +16,13 @@ Edition 2026-12-15.2 · Independent volunteer project · AI-assisted code and do
 | Which registered entity does this number identify? | [nzbn-register](skills/nzbn-register/SKILL.md) | Full NZ business number or a search term | Live |
 | Do council figures match across the CSV and workbook? | [nz-local-government-data](skills/nz-local-government-data/SKILL.md) | September 2026 release of the council CSV and workbook | Local or live |
 
+## Contract history for Australia and New Zealand
+
+[Run the three offline checks](skills/nz-public-spend-audit/SKILL.md#contract-history). Check export coverage, compare successive full values in an AusTender notice chain or match two editions of the New Zealand GETS award table. Try the synthetic CSVs first. The examples include an overlapping export, an undated amendment, a quarter change and two revisions that cancel out in the total.
+
 ## International test cases
 
-[Compare two synthetic procurement examples](https://github.com/tom19880509-star/.skills/tree/nz-explained/nz-explained/exchange) for Australia and Lithuania. Test whether an undated contract amendment changes a historical total or a one-to-many join creates a false cluster below a threshold. The examples include JSON, expected results and a standalone Python check. This separate supplement is available online.
+[Compare two synthetic procurement examples](https://github.com/tom19880509-star/.skills/tree/nz-explained/nz-explained/exchange) for Australia and Lithuania. Test whether an undated contract amendment changes a historical total or a one-to-many join creates a false cluster below a threshold. The examples include JSON, expected results and a standalone Python check. Both examples are included in the download.
 
 ## Start in one minute
 
@@ -36,7 +40,11 @@ python3 "$s" history examples/captures.csv --as-of 2025-04-30
 
 ## What changed in this edition
 
-This edition adds comparison bands on both sides of a threshold, all same-label and amount pairs within a chosen date window, a historical cutoff for supplier exports and a check for different captures of the same report. It adds a [DuckDB calculation](examples/check.sql), test cases, alternative explanations and searchable documentation. Existing commands remain available.
+The public spending skill now includes three Python tools for download coverage, notice history and award revisions, with instructions, attribution and offline tests. The ZIP also includes the international test cases. No live records are needed for these checks.
+
+## Earlier additions
+
+The previous edition added comparison bands on both sides of a threshold, all same-label and amount pairs within a chosen date window, a historical cutoff for supplier exports and a check for different captures of the same report. It included a [DuckDB calculation](examples/check.sql), test cases, alternative explanations and searchable documentation. Existing commands remain available.
 
 ## How to share a reproducible result
 

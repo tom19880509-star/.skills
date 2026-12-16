@@ -1,6 +1,6 @@
 {
   "project": "NZ Explained",
-  "edition": "2026-12-15.2",
+  "edition": "2026-12-17.1",
   "country": "NZ",
   "language": "en-NZ",
   "access": "Keep original URLs, retrieval timestamps and file hashes. Live sources may change. Check the terms of each publisher.",
@@ -56,18 +56,29 @@
         "repeated amounts",
         "GETS archive",
         "duplicate invoice checks",
-        "OCDS"
+        "OCDS",
+        "AusTender amendment history",
+        "APET",
+        "GETS award date revisions",
+        "quarter-end contract values",
+        "download gaps and overlaps"
       ],
-      "inputs": "Local award rows, supplier captures, notices, bid lists or reconciled allocations, depending on mode",
+      "inputs": "Local award rows, supplier captures, notices, bid lists or reconciled allocations, depending on mode; two GETS award editions or one AUD notice archive for the history checks; an independent log of inclusive download windows for coverage",
       "mode": "Offline",
       "limitations": "Verify the decision rule, scope and published denominator. Equal amounts are review candidates. Separate full tender rosters from winners.",
       "source_urls": [
         "https://www.mbie.govt.nz/cross-government-functions/new-zealand-government-procurement-and-property/open-data",
-        "https://www.open-contracting.org/wp-content/uploads/2024/12/OCP2024-RedFlagProcurement-1.pdf"
+        "https://www.open-contracting.org/wp-content/uploads/2024/12/OCP2024-RedFlagProcurement-1.pdf",
+        "https://github.com/auspublicexp/australian-public-expense-tracker/blob/27c6c617bbd9465e6bf475cc10997465b8d58999/docs/austender-weekly-export-validation-2026-07.md"
       ],
       "guide": "skills/nz-public-spend-audit/SKILL.md",
       "entrypoint": "skills/nz-public-spend-audit/scripts/audit_compare.py",
-      "other_entrypoint": "skills/nz-public-spend-audit/scripts/screen.py"
+      "other_entrypoint": "skills/nz-public-spend-audit/scripts/screen.py",
+      "history_entrypoints": [
+        "skills/nz-public-spend-audit/scripts/notice_history.py",
+        "skills/nz-public-spend-audit/scripts/gets_award_changes.py",
+        "skills/nz-public-spend-audit/scripts/archive_coverage.py"
+      ]
     },
     {
       "name": "gets-procurement-nz",

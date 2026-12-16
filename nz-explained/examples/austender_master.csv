@@ -1,0 +1,7 @@
+CN ID,Parent CN ID,Publish Date,Amendment Publish Date,Value,Source File,Record Date
+CN001,,2025-06-20,,100000,synthetic-week-1.xlsx,2025-06-20
+CN001,,2025-06-20,,100000,synthetic-overlap.xlsx,2025-06-20
+CN001-A1,CN001,2025-06-20,2025-07-02,120000,synthetic-week-3.xlsx,2025-07-02
+CN001-A2,CN001,2025-06-20,2025-07-03,130000,synthetic-week-3.xlsx,2025-07-03
+CN002,,2025-06-20,,100000,synthetic-week-1.xlsx,2025-06-20
+CN002-A1,CN002,2025-06-20,,119000,synthetic-week-3.xlsx,2025-06-20
