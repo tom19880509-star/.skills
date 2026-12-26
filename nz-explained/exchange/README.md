@@ -6,6 +6,8 @@ These two examples let teams compare results without sharing live procurement re
 
 ## Australia
 
+[Missing revisions and decreases](apet-amendments.md) covers Todd’s follow-up questions with an APET-style CSV, a runnable checker and expected results.
+
 **Can a later, undated amendment change the apparent value of an earlier quarter?** This example is for [Australian Public Expense Tracker #4](https://github.com/auspublicexp/australian-public-expense-tracker/issues/4). [Open the four observations and five checks](australian-notices.json).
 
 The example maps two sources into a hypothetical common schema. It makes no assumption about the coverage of the live AusTender API. Each amount is a replacement contract value in whole AUD. Payment data is absent. Both cutoffs are inclusive calendar dates.

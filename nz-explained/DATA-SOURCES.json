@@ -1,6 +1,6 @@
 {
   "project": "NZ Explained",
-  "edition": "2026-12-17.1",
+  "edition": "2026-12-26.1",
   "country": "NZ",
   "language": "en-NZ",
   "access": "Keep original URLs, retrieval timestamps and file hashes. Live sources may change. Check the terms of each publisher.",
@@ -61,6 +61,8 @@
         "APET",
         "GETS award date revisions",
         "quarter-end contract values",
+        "missing AusTender amendments",
+        "contract value reductions",
         "download gaps and overlaps"
       ],
       "inputs": "Local award rows, supplier captures, notices, bid lists or reconciled allocations, depending on mode; two GETS award editions or one AUD notice archive for the history checks; an independent log of inclusive download windows for coverage",
@@ -69,7 +71,8 @@
       "source_urls": [
         "https://www.mbie.govt.nz/cross-government-functions/new-zealand-government-procurement-and-property/open-data",
         "https://www.open-contracting.org/wp-content/uploads/2024/12/OCP2024-RedFlagProcurement-1.pdf",
-        "https://github.com/auspublicexp/australian-public-expense-tracker/blob/27c6c617bbd9465e6bf475cc10997465b8d58999/docs/austender-weekly-export-validation-2026-07.md"
+        "https://github.com/auspublicexp/australian-public-expense-tracker/blob/27c6c617bbd9465e6bf475cc10997465b8d58999/docs/austender-weekly-export-validation-2026-07.md",
+        "https://github.com/auspublicexp/australian-public-expense-tracker/issues/4#issuecomment-7955155489"
       ],
       "guide": "skills/nz-public-spend-audit/SKILL.md",
       "entrypoint": "skills/nz-public-spend-audit/scripts/audit_compare.py",

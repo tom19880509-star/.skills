@@ -4,7 +4,7 @@
 
 [Download all seven skills](https://github.com/tom19880509-star/.skills/raw/refs/heads/nz-explained/nz-explained/NZ-Explained-Skills.zip) · [Field guide](FIELD-GUIDE.md) · [Methods and international sources](METHODS.md) · [Machine-readable index](DATA-SOURCES.json)
 
-Edition 2026-12-17.1 · Independent volunteer project · AI-assisted code and documentation
+Edition 2026-12-26.1 · Independent volunteer project · AI-assisted code and documentation
 
 | Start with a question | Tool | Input | Access |
 |---|---|---|---|
@@ -19,6 +19,8 @@ Edition 2026-12-17.1 · Independent volunteer project · AI-assisted code and do
 ## Contract history for Australia and New Zealand
 
 [Run the three offline checks](skills/nz-public-spend-audit/SKILL.md#contract-history). Check export coverage, compare successive full values in an AusTender notice chain or match two editions of the New Zealand GETS award table. Try the synthetic CSVs first. The examples include an overlapping export, an undated amendment, a quarter change and two revisions that cancel out in the total.
+
+[Test missing and downward amendments](exchange/apet-amendments.md). Five synthetic APET-style examples show when a net increase can hide a decrease in the latest amendment. The checker reports missing numbers, preserves known differences and leaves individual changes unknown across gaps.
 
 ## International test cases
 

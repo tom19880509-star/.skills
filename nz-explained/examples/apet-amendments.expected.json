@@ -1,0 +1,187 @@
+[
+  {
+    "root": "CN101",
+    "review": [
+      "gap_or_order"
+    ],
+    "captured_gaps": [
+      {
+        "first_missing": "CN101-A2",
+        "last_missing": "CN101-A2",
+        "missing_count": 1
+      }
+    ],
+    "dated_value": null,
+    "observed_intervals": [
+      {
+        "previous": "CN101",
+        "notice": "CN101-A1",
+        "from_published": "2025-01-01",
+        "published": "2025-02-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "20000.00",
+        "amendment_change": "20000.00",
+        "direction": "increase"
+      },
+      {
+        "previous": "CN101-A1",
+        "notice": "CN101-A3",
+        "from_published": "2025-02-01",
+        "published": "2025-04-01",
+        "status": "gap",
+        "missing_count": 1,
+        "observed_change": "30000.00",
+        "amendment_change": null,
+        "direction": "increase"
+      },
+      {
+        "previous": "CN101-A3",
+        "notice": "CN101-A4",
+        "from_published": "2025-04-01",
+        "published": "2025-05-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "-25000.00",
+        "amendment_change": "-25000.00",
+        "direction": "decrease"
+      }
+    ]
+  },
+  {
+    "root": "CN102",
+    "review": [],
+    "captured_gaps": [],
+    "dated_value": "125000.00",
+    "observed_intervals": [
+      {
+        "previous": "CN102",
+        "notice": "CN102-A1",
+        "from_published": "2025-01-01",
+        "published": "2025-02-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "20000.00",
+        "amendment_change": "20000.00",
+        "direction": "increase"
+      },
+      {
+        "previous": "CN102-A1",
+        "notice": "CN102-A2",
+        "from_published": "2025-02-01",
+        "published": "2025-03-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "45000.00",
+        "amendment_change": "45000.00",
+        "direction": "increase"
+      },
+      {
+        "previous": "CN102-A2",
+        "notice": "CN102-A3",
+        "from_published": "2025-03-01",
+        "published": "2025-04-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "-15000.00",
+        "amendment_change": "-15000.00",
+        "direction": "decrease"
+      },
+      {
+        "previous": "CN102-A3",
+        "notice": "CN102-A4",
+        "from_published": "2025-04-01",
+        "published": "2025-05-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "-25000.00",
+        "amendment_change": "-25000.00",
+        "direction": "decrease"
+      }
+    ]
+  },
+  {
+    "root": "CN103",
+    "review": [],
+    "captured_gaps": [],
+    "dated_value": "0.00",
+    "observed_intervals": [
+      {
+        "previous": "CN103",
+        "notice": "CN103-A1",
+        "from_published": "2025-01-01",
+        "published": "2025-02-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "-25000.00",
+        "amendment_change": "-25000.00",
+        "direction": "decrease"
+      },
+      {
+        "previous": "CN103-A1",
+        "notice": "CN103-A2",
+        "from_published": "2025-02-01",
+        "published": "2025-03-01",
+        "status": "consecutive",
+        "missing_count": 0,
+        "observed_change": "-95000.00",
+        "amendment_change": "-95000.00",
+        "direction": "decrease"
+      }
+    ]
+  },
+  {
+    "root": "CN104",
+    "review": [
+      "gap_or_order"
+    ],
+    "captured_gaps": [
+      {
+        "first_missing": "CN104-A1",
+        "last_missing": "CN104-A1",
+        "missing_count": 1
+      }
+    ],
+    "dated_value": null,
+    "observed_intervals": [
+      {
+        "previous": "CN104",
+        "notice": "CN104-A2",
+        "from_published": "2025-01-01",
+        "published": "2025-03-01",
+        "status": "gap",
+        "missing_count": 1,
+        "observed_change": "-25000.00",
+        "amendment_change": null,
+        "direction": "decrease"
+      }
+    ]
+  },
+  {
+    "root": "CN105",
+    "review": [
+      "gap_or_order"
+    ],
+    "captured_gaps": [
+      {
+        "first_missing": "CN105-A1",
+        "last_missing": "CN105-A1",
+        "missing_count": 1
+      }
+    ],
+    "dated_value": null,
+    "observed_intervals": [
+      {
+        "previous": "CN105",
+        "notice": "CN105-A2",
+        "from_published": "2025-01-01",
+        "published": "2025-03-01",
+        "status": "gap",
+        "missing_count": 1,
+        "observed_change": "0.00",
+        "amendment_change": null,
+        "direction": "unchanged"
+      }
+    ]
+  }
+]

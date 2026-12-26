@@ -2,6 +2,8 @@
 
 Accept normalised JSON or an APET master CSV. Dates are inclusive calendar
 days in a single reporting convention. Keep original files for review.
+observed_intervals separates the signed difference between two totals
+from the part attributable to a single numbered amendment.
 """
 import argparse
 import csv
@@ -77,6 +79,46 @@ def normalise(row):
     return root, notice, (original, published, Decimal(value))
 
 
+def sequence(notice):
+    return int(notice.partition("-A")[2] or "0")
+
+
+def captured_gaps(root, group):
+    """Number gaps in the captured archive, independent of publication cutoff.
+
+    Count an undated notice as present. Report compact ranges, never dates
+    or amounts for missing notices. Missing originals have a separate flag.
+    """
+    numbers = sorted({0} | {sequence(key) for key in group})
+    return [dict(first_missing=f"{root}-A{a+1}", last_missing=f"{root}-A{b-1}",
+                 missing_count=b-a-1)
+            for a, b in zip(numbers, numbers[1:]) if b > a+1]
+
+
+def intervals(versions, later, issues):
+    """Only a forward numbering gap is safe to describe by its endpoints."""
+    if issues - {"gap_or_order"} or len(versions) < 2:
+        return []
+    numbers = [sequence(v["notice"]) for v in versions]
+    if numbers[0] != 0 or any(a >= b for a, b in zip(numbers, numbers[1:])):
+        return []
+    # A skipped number actually dated after our last endpoint contradicts
+    # numeric order. Never use a later amount to fill an earlier period.
+    if any(sequence(v["notice"]) <= numbers[-1] for v in later):
+        return []
+    result = []
+    for i, (prev, cur) in enumerate(zip(versions, versions[1:]), 1):
+        missing = numbers[i] - numbers[i-1] - 1
+        delta = Decimal(cur["value"]) - Decimal(prev["value"])
+        change = f"{delta:.2f}"
+        result.append(dict(previous=prev["notice"], notice=cur["notice"],
+                           from_published=prev["published"], published=cur["published"],
+                           status="gap" if missing else "consecutive", missing_count=missing,
+                           observed_change=change, amendment_change=None if missing else change,
+                           direction="increase" if delta > 0 else "decrease" if delta < 0 else "unchanged"))
+    return result
+
+
 def history(root, group, cutoff):
     issues, versions, undated, later = set(), [], [], []
     for notice, variants in sorted(group.items()):
@@ -104,16 +146,16 @@ def history(root, group, cutoff):
     latest = versions[-1] if versions and not issues else None
     if undated:
         issues.add("undated_amendment")
-    deltas = []
-    if not issues:
-        for prev, cur in zip(versions, versions[1:]):
-            delta = Decimal(cur["value"]) - Decimal(prev["value"])
-            deltas.append(dict(previous=prev["notice"], notice=cur["notice"],
-                               published=cur["published"], change=f"{delta:.2f}",
-                               direction="increase" if delta > 0 else "decrease" if delta < 0 else "unchanged"))
+    steps = intervals(versions, later, issues)
+    # Preserve the original all-or-nothing series for existing consumers.
+    deltas = [] if issues else [
+        dict(previous=s["previous"], notice=s["notice"], published=s["published"],
+             change=s["amendment_change"], direction=s["direction"]) for s in steps
+    ]
     return dict(root=root, review=sorted(issues), latest_dated=latest["notice"] if latest else None,
                 dated_value=latest["value"] if latest else None, dated_versions=versions,
-                undated=undated, published_later=later, observed_changes=deltas)
+                undated=undated, published_later=later, observed_changes=deltas,
+                observed_intervals=steps, captured_gaps=captured_gaps(root, group))
 
 
 def analyse(rows, published_by, captured_by, first_record=1):
